@@ -1,4 +1,7 @@
 # Python dependencies for scripts/generate_ifs.py.
-# Also required on PATH: cdo and ecCodes tools (grib_copy, grib_ls) —
-# install via system packages (apt install cdo libeccodes-tools) or conda.
+# The ecCodes Python package needs the ecCodes shared library on the
+# system (apt install libeccodes0, or conda). No cdo / ecCodes CLI
+# tools are required — all GRIB2 processing uses the ecCodes Python API.
 ecmwf-opendata
+eccodes
+numpy

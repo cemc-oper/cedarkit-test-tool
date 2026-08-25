@@ -20,7 +20,7 @@ gh release create "$TAG" "$@" \
     --notes "Frozen ECMWF IFS open-data (CC-BY-4.0) test assets for cedarkit documentation examples.
 
 Asset naming: ifs_<domain>_<run-date><run-time>_f<step>.grib2
-- ifs_eastasia_*: parameters 2t/2d/10u/10v/msl/tp, domain 0-60N, 60-150E, 0.25 deg — read/plot examples
+- ifs_eastasia_*: parameters 2t/2d/10u/10v/msl/tp plus gh/t at 500 hPa and t/u/v at 850 hPa, domain 0-60N, 60-150E, 0.25 deg — read/plot examples
 - ifs_global_*: parameter 2t, global 0.25 deg — regrid/area operator examples
 
 See README.md and NOTICE for data semantics and attribution."

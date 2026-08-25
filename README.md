@@ -31,7 +31,7 @@ Asset naming: `ifs_<domain>_<run-date><run-time>_f<step>.grib2`
 
 | Asset | Model | Run | Step | Parameters | Domain | Intended use |
 |---|---|---|---|---|---|---|
-| `ifs_eastasia_2026081800_f024.grib2` | ECMWF IFS HRES 0.25° | 2026-08-18 00Z | +24h | 2t, 2d, 10u, 10v, msl, tp | 0–60N, 60–150E | read / plot examples |
+| `ifs_eastasia_2026081800_f024.grib2` | ECMWF IFS HRES 0.25° | 2026-08-18 00Z | +24h | 2t, 2d, 10u, 10v, msl, tp; gh/t at 500 hPa, t/u/v at 850 hPa | 0–60N, 60–150E | read / plot examples |
 | `ifs_global_2026081800_f024.grib2` | ECMWF IFS HRES 0.25° | 2026-08-18 00Z | +24h | 2t | global | regrid / area operator examples |
 
 ## Using the data
@@ -66,7 +66,8 @@ means: pick a current run, pin it in the script, generate, tag, release.
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements.txt
-# also required on PATH: cdo, grib_copy, grib_ls (apt install cdo libeccodes-tools)
+# also required: the ecCodes shared library (apt install libeccodes0 or conda);
+# all GRIB2 processing is done through the ecCodes Python API — no cdo needed
 
 # pin DATE/TIME/STEP in scripts/generate_ifs.py first, then:
 .venv/bin/python scripts/generate_ifs.py --output-dir build
