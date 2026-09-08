@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - "scripts/**"
+      - "contracts/**"
       - "requirements.txt"
       - ".github/workflows/validate.yml"
 
@@ -29,8 +30,12 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Run generation script (no publish)
-        run: python scripts/generate_ifs.py --output-dir build
+      - name: Generate and validate complete candidate (no publish)
+        run: |
+          python scripts/generate_ifs.py --all --output-dir build --manifest build/manifest.json
+          python scripts/validate_assets.py \
+            --contract contracts/asset-contract.yaml \
+            --assets-dir build --manifest build/manifest.json --check
 
       - name: Show generated assets
         run: ls -lh build/ && sha256sum build/*

@@ -1,0 +1,188 @@
+contract_schema_version: 1
+contract_date: "2026-09-08"
+source:
+  name: "ECMWF IFS Open Data"
+  model: ifs
+  resolution: "0p25"
+  license: "CC-BY-4.0"
+  attribution: "Contains modified Copernicus Climate Change Service information 2026; ECMWF."
+  modified: true
+
+compatibility:
+  retained_variants:
+    core:
+      public_call: "from_source('test', 'ecmwf_ifs')"
+      legacy_file: "ifs_eastasia_2026081800_f024.grib2"
+    global:
+      public_call: "from_source('test', 'ecmwf_ifs', domain='global')"
+      legacy_file: "ifs_global_2026081800_f024.grib2"
+  new_variant_call: "from_source('test', 'ecmwf_ifs', variant='<variant>')"
+  domain_global_alias_minimum: "one complete compatibility release cycle"
+
+domains:
+  eastasia:
+    bbox: {lon_min: 60.0, lon_max: 150.0, lat_min: 0.0, lat_max: 60.0}
+    grid_type: regular_ll
+    resolution_degrees: 0.25
+    expected_shape: [241, 361]
+    scanning_mode: 0
+  global:
+    bbox: {lon_min: 180.0, lon_max: 179.75, lat_min: -90.0, lat_max: 90.0}
+    grid_type: regular_ll
+    resolution_degrees: 0.25
+    expected_shape: [721, 1440]
+    scanning_mode: 0
+    longitude_wraps: true
+  docdomain:
+    bbox: {lon_min: 100.0, lon_max: 130.0, lat_min: 20.0, lat_max: 50.0}
+    grid_type: regular_ll
+    resolution_degrees: 0.25
+    expected_shape: [121, 121]
+    scanning_mode: 0
+
+file_naming:
+  new_variant_pattern: "ifs_<variant>_docdomain_<YYYYMMDDHH>.grib2"
+  run_timestamp_timezone: UTC
+  immutable_release_assets: true
+
+sorting:
+  core: [typeOfLevel, level, shortName]
+  global: [shortName]
+  time: [shortName, forecastTime]
+  ensemble: [forecastTime, number]
+  layers: [level]
+
+assets:
+  core:
+    file: "ifs_eastasia_2026090712_f024.grib2"
+    run: {date: 20260907, time: 12, stream: oper, type: fc}
+    domain: eastasia
+    request:
+      levtype: [sfc, pl]
+      sfc_parameters: [2t, 2d, 10u, 10v, msl, tp]
+      pressure_parameters: {gh: [500], t: [500, 850], u: [850], v: [850]}
+      steps: [24]
+    expected_message_count: 11
+    size_budget_bytes: 2000000
+
+  global:
+    file: "ifs_global_2026090712_f024.grib2"
+    run: {date: 20260907, time: 12, stream: oper, type: fc}
+    domain: global
+    request: {levtype: sfc, parameters: [2t], steps: [24]}
+    expected_message_count: 1
+    size_budget_bytes: 2000000
+
+  time:
+    file: "ifs_time_docdomain_2026090712.grib2"
+    run: {date: 20260907, time: 12, stream: oper, type: fc}
+    domain: docdomain
+    requests:
+      - {levtype: sfc, parameters: [2t], steps: [0, 6, 12, 24]}
+      - {levtype: sfc, parameters: [tp], steps: [6, 12, 24]}
+    expected_message_count: 7
+    size_budget_bytes: 3000000
+    messages:
+      - {shortName: 2t, forecastTime: 0, stepType: instant}
+      - {shortName: 2t, forecastTime: 6, stepType: instant}
+      - {shortName: 2t, forecastTime: 12, stepType: instant}
+      - {shortName: 2t, forecastTime: 24, stepType: instant}
+      - {shortName: tp, forecastTime: 0, stepType: accum, startStep: 0, endStep: 6, lengthOfTimeRange: 6}
+      - {shortName: tp, forecastTime: 0, stepType: accum, startStep: 0, endStep: 12, lengthOfTimeRange: 12}
+      - {shortName: tp, forecastTime: 0, stepType: accum, startStep: 0, endStep: 24, lengthOfTimeRange: 24}
+    excluded_messages:
+      - {shortName: tp, forecastTime: 0, reason: "zero-length 0-0 h accumulation"}
+
+  ensemble:
+    file: "ifs_ensemble_docdomain_2026090700.grib2"
+    # Since IFS Cycle 50r1, the ENS control is the deterministic oper/fc product.
+    run: {date: 20260907, time: 0, stream: oper, type: fc}
+    domain: docdomain
+    requests:
+      - {levtype: sfc, parameters: [2t], steps: [0, 24]}
+      - {run: {stream: enfo, type: pf}, levtype: sfc, parameters: [2t], steps: [0, 24], number: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]}
+    expected_message_count: 42
+    size_budget_bytes: 3000000
+    member_semantics:
+      public_member_key: number
+      control_data_type: fc
+      control_message_count: 2
+      perturbed_data_type: pf
+      required_member_values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+      cross_check_key: perturbationNumber
+      ensemble_size_key: numberOfForecastsInEnsemble
+      expected_ensemble_size: 51
+      disallowed_data_types: [cf]
+    messages:
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: fc}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 1, perturbationNumber: 1}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 2, perturbationNumber: 2}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 3, perturbationNumber: 3}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 4, perturbationNumber: 4}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 5, perturbationNumber: 5}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 6, perturbationNumber: 6}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 7, perturbationNumber: 7}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 8, perturbationNumber: 8}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 9, perturbationNumber: 9}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 10, perturbationNumber: 10}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 11, perturbationNumber: 11}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 12, perturbationNumber: 12}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 13, perturbationNumber: 13}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 14, perturbationNumber: 14}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 15, perturbationNumber: 15}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 16, perturbationNumber: 16}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 17, perturbationNumber: 17}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 18, perturbationNumber: 18}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 19, perturbationNumber: 19}
+      - {shortName: 2t, forecastTime: 0, stepType: instant, dataType: pf, number: 20, perturbationNumber: 20}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: fc}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 1, perturbationNumber: 1}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 2, perturbationNumber: 2}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 3, perturbationNumber: 3}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 4, perturbationNumber: 4}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 5, perturbationNumber: 5}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 6, perturbationNumber: 6}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 7, perturbationNumber: 7}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 8, perturbationNumber: 8}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 9, perturbationNumber: 9}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 10, perturbationNumber: 10}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 11, perturbationNumber: 11}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 12, perturbationNumber: 12}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 13, perturbationNumber: 13}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 14, perturbationNumber: 14}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 15, perturbationNumber: 15}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 16, perturbationNumber: 16}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 17, perturbationNumber: 17}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 18, perturbationNumber: 18}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 19, perturbationNumber: 19}
+      - {shortName: 2t, forecastTime: 24, stepType: instant, dataType: pf, number: 20, perturbationNumber: 20}
+
+  layers:
+    file: "ifs_layers_docdomain_2026090712.grib2"
+    run: {date: 20260907, time: 12, stream: oper, type: fc}
+    domain: docdomain
+    request: {levtype: sol, parameters: [sot], levelist: [1, 2], steps: [0]}
+    expected_message_count: 2
+    size_budget_bytes: 3000000
+    layer_semantics:
+      public_level_type: soilLayer
+      public_level_key: level
+      public_bounds_keys: [layer_top, layer_bottom]
+      bounds_units: m
+      native_bounds_keys: [topLevel, bottomLevel]
+      xarray: {level_coordinate: soilLayer, bounds_variable: soilLayer_bounds, bounds_dimension: bounds}
+    messages:
+      - {shortName: sot, paramId: 260360, typeOfLevel: soilLayer, level: 1, topLevel: 0, bottomLevel: 1, forecastTime: 0}
+      - {shortName: sot, paramId: 260360, typeOfLevel: soilLayer, level: 2, topLevel: 1, bottomLevel: 2, forecastTime: 0}
+
+budgets:
+  default_document_assets: [core, time, layers, global]
+  optional_document_assets: [ensemble]
+  maximum_total_download_bytes: 15000000
+  maximum_single_asset_bytes: 3000000
+
+manifest_compatibility:
+  manifest_schema_version: 1
+  reject_unknown_major_versions: true
+  required_identity_fields: [release_tag, file, sha256, source_model_run, request, bbox, message_ordering, generator_commit]
+  breaking_change_requires_new_dataset_version: [run, request, bbox, file, messages, sorting, public_semantics, sha256]

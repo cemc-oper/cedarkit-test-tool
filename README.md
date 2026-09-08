@@ -83,7 +83,7 @@ uv venv && uv pip install -r requirements.txt
 # pin DATE/TIME/STEP in scripts/generate_ifs.py first, then:
 uv run python scripts/generate_ifs.py --all --output-dir build --manifest build/manifest.json
 uv run python scripts/validate_assets.py \
-  --contract ../../doc/2026-09-cedarkit-test-data-expansion/asset-contract.yaml \
+  --contract contracts/asset-contract.yaml \
   --assets-dir build --manifest build/manifest.json --check
 ```
 
