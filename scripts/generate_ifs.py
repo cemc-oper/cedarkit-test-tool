@@ -19,7 +19,7 @@ ASSET_SPECS = {
     "core": {"file": "ifs_eastasia_2026090712_f024.grib2", "run": {"date": 20260907, "time": 12, "stream": "oper", "type": "fc"}, "domain": "eastasia", "expected_message_count": 11, "size_budget_bytes": 2_000_000, "requests": [{"levtype": "sfc", "parameters": ["2t", "2d", "10u", "10v", "msl", "tp"], "steps": [24]}, {"levtype": "pl", "parameters": ["gh", "t", "u", "v"], "levelist": [500, 850], "steps": [24], "levels": {"gh": [500], "t": [500, 850], "u": [850], "v": [850]}}], "sorting": "request_order"},
     "global": {"file": "ifs_global_2026090712_f024.grib2", "run": {"date": 20260907, "time": 12, "stream": "oper", "type": "fc"}, "domain": "global", "expected_message_count": 1, "size_budget_bytes": 2_000_000, "requests": [{"levtype": "sfc", "parameters": ["2t"], "steps": [24]}], "sorting": "request_order"},
     "time": {"file": "ifs_time_docdomain_2026090712.grib2", "run": {"date": 20260907, "time": 12, "stream": "oper", "type": "fc"}, "domain": "docdomain", "expected_message_count": 7, "size_budget_bytes": 3_000_000, "requests": [{"levtype": "sfc", "parameters": ["2t"], "steps": [0, 6, 12, 24]}, {"levtype": "sfc", "parameters": ["tp"], "steps": [6, 12, 24]}], "sorting": ["shortName", "forecastTime"]},
-    "ensemble": {"file": "ifs_ensemble_docdomain_2026090700.grib2", "run": {"date": 20260907, "time": 0, "stream": "enfo", "type": "pf"}, "domain": "docdomain", "expected_message_count": 4, "size_budget_bytes": 3_000_000, "requests": [{"levtype": "sfc", "parameters": ["2t"], "steps": [0, 24], "number": [1, 2]}], "sorting": ["forecastTime", "number"], "member_semantics": {"required_data_type": "pf", "required_member_values": [1, 2], "cross_check_key": "perturbationNumber"}},
+    "ensemble": {"file": "ifs_ensemble_docdomain_2026090700.grib2", "run": {"date": 20260907, "time": 0, "stream": "oper", "type": "fc"}, "domain": "docdomain", "expected_message_count": 42, "size_budget_bytes": 3_000_000, "requests": [{"levtype": "sfc", "parameters": ["2t"], "steps": [0, 24]}, {"run": {"stream": "enfo", "type": "pf"}, "levtype": "sfc", "parameters": ["2t"], "steps": [0, 24], "number": list(range(1, 21))}], "sorting": ["forecastTime", "number"], "member_semantics": {"control_data_type": "fc", "control_message_count": 2, "perturbed_data_type": "pf", "required_member_values": list(range(1, 21)), "cross_check_key": "perturbationNumber"}},
     "layers": {"file": "ifs_layers_docdomain_2026090712.grib2", "run": {"date": 20260907, "time": 12, "stream": "oper", "type": "fc"}, "domain": "docdomain", "expected_message_count": 2, "size_budget_bytes": 3_000_000, "requests": [{"levtype": "sol", "parameters": ["sot"], "levelist": [1, 2], "steps": [0]}], "sorting": ["level"], "layer_semantics": {"bounds_units": "m"}},
 }
 DOMAINS = {"eastasia": {"bbox": {"lon_min": 60.0, "lon_max": 150.0, "lat_min": 0.0, "lat_max": 60.0}, "expected_shape": [241, 361], "scanning_mode": 0}, "docdomain": {"bbox": {"lon_min": 100.0, "lon_max": 130.0, "lat_min": 20.0, "lat_max": 50.0}, "expected_shape": [121, 121], "scanning_mode": 0}, "global": {"bbox": {"lon_min": 180.0, "lon_max": 179.75, "lat_min": -90.0, "lat_max": 90.0}, "expected_shape": [721, 1440], "scanning_mode": 0}}
@@ -52,15 +52,19 @@ def _get(handle, key):
     except (eccodes.KeyValueNotFoundError, eccodes.WrongTypeError): return None
 
 
+def _request_run(spec, request):
+    return {**spec["run"], **request.get("run", {})}
+
+
 def _retrieve(client, spec, request, target):
-    run = spec["run"]; query = {"date": run["date"], "time": run["time"], "stream": run["stream"], "type": run["type"], "levtype": request["levtype"], "param": request["parameters"], "step": request["steps"], "target": str(target)}
+    run = _request_run(spec, request); query = {"date": run["date"], "time": run["time"], "stream": run["stream"], "type": run["type"], "levtype": request["levtype"], "param": request["parameters"], "step": request["steps"], "target": str(target)}
     for key in ("levelist", "number"):
         if key in request: query[key] = request[key]
     client.retrieve(**query)
 
 
 def _check_reuse(path, spec, request):
-    run = spec["run"]; scan = scan_grib(path)
+    run = _request_run(spec, request); scan = scan_grib(path)
     if not scan["messages"]: raise ValueError(f"reused file {path} has no GRIB messages")
     for message in scan["messages"]:
         h = message["header"]

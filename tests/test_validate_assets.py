@@ -23,13 +23,13 @@ scan_grib = load_script("scan_grib")
 validate_assets = load_script("validate_assets")
 
 
-def write_grib(path, *, level=1, top=0, bottom=1, number=None, data_type=None):
+def write_grib(path, *, level=1, top=0, bottom=1, number=None, data_type=None, forecast_time=0):
     handle = eccodes.codes_grib_new_from_samples("regular_ll_sfc_grib2")
     try:
         for key, value in {
             "dataDate": 20260907,
             "dataTime": 1200,
-            "forecastTime": 0,
+            "forecastTime": forecast_time,
             "typeOfLevel": "surface",
             "level": level,
             "shortName": "2t",
@@ -109,6 +109,42 @@ def test_invalid_layer_bounds_are_rejected(tmp_path):
     spec["layer_semantics"] = {"bounds_units": "m"}
     with pytest.raises(validate_assets.ContractError, match="invalid layer bounds"):
         validate_assets.validate_asset("time", spec, scan_grib.scan_grib(path), contract())
+
+
+def test_control_and_perturbed_member_semantics_are_validated(tmp_path):
+    value = contract()
+    spec = value["assets"]["time"]
+    spec["expected_message_count"] = 4
+    spec.pop("messages")
+    spec["member_semantics"] = {
+        "control_data_type": "fc",
+        "control_message_count": 2,
+        "perturbed_data_type": "pf",
+        "required_member_values": [1],
+        "cross_check_key": "perturbationNumber",
+    }
+    def header(data_type, number, forecast_time):
+        return {
+            "dataDate": 20260907,
+            "dataTime": 1200,
+            "gridType": "regular_ll",
+            "dataType": data_type,
+            "number": number,
+            "perturbationNumber": number,
+            "forecastTime": forecast_time,
+        }
+
+    scan = {
+        "message_count": 4,
+        "size_bytes": 1,
+        "messages": [
+            {"header": header("fc", None, 0)},
+            {"header": header("pf", 1, 0)},
+            {"header": header("fc", None, 24)},
+            {"header": header("pf", 1, 24)},
+        ],
+    }
+    validate_assets.validate_asset("time", spec, scan, value)
 
 
 def test_unknown_manifest_schema_version_is_rejected(tmp_path):

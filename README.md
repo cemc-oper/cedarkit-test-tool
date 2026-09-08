@@ -33,14 +33,17 @@ Asset naming: `ifs_<domain>_<run-date><run-time>_f<step>.grib2`
 |---|---|---|---|---|---|---|
 | `ifs_eastasia_2026090712_f024.grib2` | ECMWF IFS HRES 0.25° | 2026-09-07 12Z | +24h | 2t, 2d, 10u, 10v, msl, tp; gh/t at 500 hPa, t/u/v at 850 hPa | 0–60N, 60–150E | core read / plot examples |
 | `ifs_time_docdomain_2026090712.grib2` | ECMWF IFS HRES 0.25° | 2026-09-07 12Z | 0/6/12/24h | 2t instant; tp accumulations | 20–50N, 100–130E | time / valid-time examples |
-| `ifs_ensemble_docdomain_2026090700.grib2` | ECMWF IFS ENS 0.25° | 2026-09-07 00Z | 0/24h | 2t, perturbed members 1/2 | 20–50N, 100–130E | member-selection examples |
+| `ifs_ensemble_docdomain_2026090700.grib2` | ECMWF IFS 0.25° | 2026-09-07 00Z | 0/24h | 2t, control (`oper/fc`) plus PF 1–20 (`enfo/pf`) | 20–50N, 100–130E | control/member-selection and ensemble-statistics examples |
 | `ifs_layers_docdomain_2026090712.grib2` | ECMWF IFS HRES 0.25° | 2026-09-07 12Z | 0h | soil temperature (sot), layers 1/2 | 20–50N, 100–130E | layer-bound examples |
 | `ifs_global_2026090712_f024.grib2` | ECMWF IFS HRES 0.25° | 2026-09-07 12Z | +24h | 2t | global | regrid / area operator examples |
 
-The `v2026.9.0` release publishes these five files and `manifest.json`. The manifest is the
-machine-readable source of file identities, complete SHA-256 values, source requests and
-attribution. The prior 2026-08-18 assets remain available in `v2026.8.1` for compatibility;
-they are not part of the current dataset.
+The published `v2026.9.0` release contains the earlier two-PF-member ensemble asset. The
+prepared `v2026.9.1` candidate is a complete five-asset release that carries forward the four
+unchanged files and replaces its ensemble asset with control plus PF 1–20, using the same
+filename in a new immutable release. Its manifest is the machine-readable source of file
+identities, complete SHA-256 values, source requests and attribution. The prior 2026-08-18
+assets remain available in `v2026.8.1` for compatibility; they are not part of the current
+dataset.
 
 ## Using the data
 

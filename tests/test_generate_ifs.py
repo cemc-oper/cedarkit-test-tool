@@ -25,7 +25,10 @@ def test_declared_variants_and_runtime_contract():
     assert set(generate_ifs.ASSET_SPECS) == {"core", "time", "ensemble", "layers", "global"}
     contract = generate_ifs._contract(["time", "ensemble"])
     assert contract["assets"]["time"]["expected_message_count"] == 7
-    assert contract["assets"]["ensemble"]["member_semantics"]["required_member_values"] == [1, 2]
+    ensemble = contract["assets"]["ensemble"]
+    assert ensemble["expected_message_count"] == 42
+    assert ensemble["member_semantics"]["required_member_values"] == list(range(1, 21))
+    assert ensemble["requests"][1]["run"] == {"stream": "enfo", "type": "pf"}
 
 
 def test_reused_input_rejects_wrong_run(tmp_path):

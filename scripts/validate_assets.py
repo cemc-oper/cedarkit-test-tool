@@ -142,12 +142,25 @@ def validate_asset(variant: str, spec: dict[str, Any], scan: dict[str, Any], con
     _expected_messages(variant, spec, scan)
     semantics = spec.get("member_semantics")
     if semantics:
+        control_data_type = semantics.get("control_data_type")
+        perturbed_data_type = semantics.get("perturbed_data_type", semantics.get("required_data_type"))
+        controls = [header for header in headers if header["dataType"] == control_data_type]
+        perturbed = [header for header in headers if header["dataType"] == perturbed_data_type]
+        if control_data_type is not None:
+            if len(controls) != semantics["control_message_count"]:
+                raise ContractError(f"{variant}: expected {semantics['control_message_count']} control messages, got {len(controls)}")
+            if any(header["number"] is not None for header in controls):
+                raise ContractError(f"{variant}: control messages must not have a member number")
+        if len(perturbed) != len(headers) - len(controls):
+            raise ContractError(f"{variant}: unexpected ensemble data type")
         for ordinal, header in enumerate(headers):
-            if header["dataType"] != semantics["required_data_type"]:
-                raise ContractError(f"{variant}: message {ordinal} dataType is not {semantics['required_data_type']!r}")
+            if header["dataType"] == control_data_type:
+                continue
+            if header["dataType"] != perturbed_data_type:
+                raise ContractError(f"{variant}: message {ordinal} dataType is not {perturbed_data_type!r}")
             if header["number"] != header[semantics["cross_check_key"]]:
                 raise ContractError(f"{variant}: message {ordinal} number and {semantics['cross_check_key']} differ")
-        if _header_values(scan, "number") != semantics["required_member_values"]:
+        if _unique([header["number"] for header in perturbed]) != semantics["required_member_values"]:
             raise ContractError(f"{variant}: members must be {semantics['required_member_values']!r}")
     if spec.get("layer_semantics"):
         for ordinal, header in enumerate(headers):

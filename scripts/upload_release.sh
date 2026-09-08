@@ -3,8 +3,8 @@
 #
 # Usage: scripts/upload_release.sh <tag> <manifest> <notes> <asset> [asset ...]
 # Example:
-#   scripts/upload_release.sh v2026.9.0 build/manifest.json \
-#     release/notes-v2026.9.0.md build/ifs_*.grib2
+#   scripts/upload_release.sh v2026.9.1 build/manifest.json \
+#     release/notes.md build/ifs_*.grib2
 set -euox pipefail
 
 if [ $# -lt 4 ]; then

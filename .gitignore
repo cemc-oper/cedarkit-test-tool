@@ -31,4 +31,4 @@ htmlcov/
 # version
 cedarkit_test_data/_version.py
 
-build-candidate/
+build-candidate*/
