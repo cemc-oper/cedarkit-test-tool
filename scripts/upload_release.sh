@@ -5,7 +5,7 @@
 # Example:
 #   scripts/upload_release.sh v2026.9.0 build/manifest.json \
 #     release/notes-v2026.9.0.md build/ifs_*.grib2
-set -euo pipefail
+set -euox pipefail
 
 if [ $# -lt 4 ]; then
     echo "usage: $0 <tag> <manifest> <notes> <asset> [asset ...]" >&2
