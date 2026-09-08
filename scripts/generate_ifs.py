@@ -1,266 +1,117 @@
 #!/usr/bin/env python3
-"""Generate the frozen ECMWF IFS open-data test assets for cedarkit-test-data.
-
-What it does
-------------
-1. Downloads one IFS HRES 0.25° forecast step from ECMWF open data
-   (CC-BY-4.0) via the ``ecmwf-opendata`` client — surface parameters
-   (``levtype=sfc``) and pressure-level parameters (``levtype=pl``).
-2. Produces two release assets, using only the ecCodes **Python** API
-   for all GRIB2 processing (no cdo / grib_copy / grib_ls):
-
-   - ``ifs_eastasia_<date><time>_f<step>.grib2``
-     East-Asia subset: surface parameters 2t/2d/10u/10v/msl/tp plus
-     pressure-level gh/t at 500 hPa and t/u/v at 850 hPa, domain
-     0–60N, 60–150E. Domain cropping is index math on the regular
-     lat/lon grid (see ``crop_message``). For read/plot examples.
-   - ``ifs_global_<date><time>_f<step>.grib2``
-     Global field, parameter 2t only. For regrid/area operator
-     examples.
-
-3. Prints the sha256 of each asset.
-
-The run date/time/step are **pinned below**: ECMWF open data only keeps
-the last few run cycles, so an asset must be generated once and frozen
-into a GitHub release. To regenerate, update the pinned constants, run
-this script, tag the commit and create the release (see README).
-
-Requirements: ``ecmwf-opendata``, ``eccodes`` and ``numpy`` (pip). The
-ecCodes Python package needs the ecCodes shared library on the system
-(e.g. ``apt install libeccodes0`` or conda). No dependency on reki, cdo
-or the ecCodes CLI tools.
-"""
+"""Generate declared, frozen ECMWF IFS Open Data GRIB2 assets."""
+from __future__ import annotations
 
 import argparse
-import hashlib
+import json
 import shutil
-import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
-import numpy as np
 import eccodes
+import numpy as np
 
-# ---------------------------------------------------------------------------
-# Pinned data semantics — edit these when regenerating a dataset, then tag.
-# ---------------------------------------------------------------------------
-DATE = 20260818        # run date, YYYYMMDD
-TIME = 0               # run time, UTC hour (0 or 12)
-STEP = 24              # forecast step in hours
-PARAMS = ["2t", "2d", "10u", "10v", "msl", "tp"]  # east-asia surface params
-PL_PARAMS_LEVELS = {                             # east-asia pressure-level
-    "gh": [500],                                 # params: shortName -> levels
-    "t": [500, 850],
-    "u": [850],
-    "v": [850],
+from scan_grib import scan_grib
+from validate_assets import build_manifest, validate_asset, validate_manifest
+
+ASSET_SPECS = {
+    "core": {"file": "ifs_eastasia_2026081800_f024.grib2", "run": {"date": 20260818, "time": 0, "stream": "oper", "type": "fc"}, "domain": "eastasia", "expected_message_count": 11, "size_budget_bytes": 2_000_000, "requests": [{"levtype": "sfc", "parameters": ["2t", "2d", "10u", "10v", "msl", "tp"], "steps": [24]}, {"levtype": "pl", "parameters": ["gh", "t", "u", "v"], "levelist": [500, 850], "steps": [24], "levels": {"gh": [500], "t": [500, 850], "u": [850], "v": [850]}}], "sorting": "request_order"},
+    "global": {"file": "ifs_global_2026081800_f024.grib2", "run": {"date": 20260818, "time": 0, "stream": "oper", "type": "fc"}, "domain": "global", "expected_message_count": 1, "size_budget_bytes": 2_000_000, "requests": [{"levtype": "sfc", "parameters": ["2t"], "steps": [24]}], "sorting": "request_order"},
+    "time": {"file": "ifs_time_docdomain_2026090712.grib2", "run": {"date": 20260907, "time": 12, "stream": "oper", "type": "fc"}, "domain": "docdomain", "expected_message_count": 7, "size_budget_bytes": 3_000_000, "requests": [{"levtype": "sfc", "parameters": ["2t"], "steps": [0, 6, 12, 24]}, {"levtype": "sfc", "parameters": ["tp"], "steps": [6, 12, 24]}], "sorting": ["shortName", "forecastTime"]},
+    "ensemble": {"file": "ifs_ensemble_docdomain_2026090700.grib2", "run": {"date": 20260907, "time": 0, "stream": "enfo", "type": "pf"}, "domain": "docdomain", "expected_message_count": 4, "size_budget_bytes": 3_000_000, "requests": [{"levtype": "sfc", "parameters": ["2t"], "steps": [0, 24], "number": [1, 2]}], "sorting": ["forecastTime", "number"], "member_semantics": {"required_data_type": "pf", "required_member_values": [1, 2], "cross_check_key": "perturbationNumber"}},
+    "layers": {"file": "ifs_layers_docdomain_2026090712.grib2", "run": {"date": 20260907, "time": 12, "stream": "oper", "type": "fc"}, "domain": "docdomain", "expected_message_count": 2, "size_budget_bytes": 3_000_000, "requests": [{"levtype": "sol", "parameters": ["sot"], "levelist": [1, 2], "steps": [0]}], "sorting": ["level"], "layer_semantics": {"bounds_units": "m"}},
 }
-GLOBAL_PARAMS = {"2t"}                           # global-asset params
-EASTASIA_BBOX = (60.0, 150.0, 0.0, 60.0)         # lonmin, lonmax, latmin, latmax
-
-TYPE = "fc"
-STREAM = "oper"
+DOMAINS = {"eastasia": {"bbox": {"lon_min": 60.0, "lon_max": 150.0, "lat_min": 0.0, "lat_max": 60.0}, "expected_shape": [241, 361], "scanning_mode": 0}, "docdomain": {"bbox": {"lon_min": 100.0, "lon_max": 130.0, "lat_min": 20.0, "lat_max": 50.0}, "expected_shape": [121, 121], "scanning_mode": 0}, "global": {"bbox": {"lon_min": 180.0, "lon_max": 179.75, "lat_min": -90.0, "lat_max": 90.0}, "expected_shape": [721, 1440], "scanning_mode": 0}}
 
 
-def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def iter_messages(path):
+    with Path(path).open("rb") as stream:
+        while (handle := eccodes.codes_grib_new_from_file(stream)) is not None:
+            yield handle
 
 
-def asset_name(domain: str, date: int, time: int, step: int) -> str:
-    return f"ifs_{domain}_{date}{time:02d}_f{step:03d}.grib2"
+def crop_message(handle, bbox):
+    if eccodes.codes_get(handle, "gridType") != "regular_ll": raise ValueError("crop only supports regular_ll grids")
+    lon0, lat0 = eccodes.codes_get(handle, "longitudeOfFirstGridPointInDegrees"), eccodes.codes_get(handle, "latitudeOfFirstGridPointInDegrees")
+    ni, nj, di, dj = eccodes.codes_get(handle, "Ni"), eccodes.codes_get(handle, "Nj"), eccodes.codes_get(handle, "iDirectionIncrementInDegrees"), eccodes.codes_get(handle, "jDirectionIncrementInDegrees")
+    j0, j1 = round((lat0 - bbox["lat_max"]) / dj), round((lat0 - bbox["lat_min"]) / dj); i0 = round(((bbox["lon_min"] - lon0) % 360) / di); ni_out = round((bbox["lon_max"] - bbox["lon_min"]) / di) + 1
+    if not (0 <= j0 <= j1 < nj and ni_out <= ni): raise ValueError(f"bbox {bbox!r} outside {ni}x{nj} grid")
+    data = eccodes.codes_get_values(handle).reshape(nj, ni)[j0:j1 + 1, :][:, (i0 + np.arange(ni_out)) % ni]
+    for key, value in (("Ni", ni_out), ("Nj", j1-j0+1), ("latitudeOfFirstGridPointInDegrees", bbox["lat_max"]), ("latitudeOfLastGridPointInDegrees", bbox["lat_min"]), ("longitudeOfFirstGridPointInDegrees", bbox["lon_min"]), ("longitudeOfLastGridPointInDegrees", bbox["lon_max"])): eccodes.codes_set(handle, key, value)
+    eccodes.codes_set_values(handle, data.ravel())
 
 
-def iter_messages(path: Path):
-    """Yield (gid, keys-dict) for each GRIB message in *path*.
-
-    The caller must call ``eccodes.codes_release(gid)`` when done with
-    each message id.
-    """
-    with path.open("rb") as f:
-        while True:
-            gid = eccodes.codes_grib_new_from_file(f)
-            if gid is None:
-                return
-            yield gid
+def _matches(handle, request):
+    name = eccodes.codes_get(handle, "shortName")
+    return name in request["parameters"] and ("levels" not in request or eccodes.codes_get(handle, "level") in request["levels"].get(name, ()))
 
 
-def download(client, target: Path, levtype: str, param,
-             date: int, time: int, step: int,
-             levelist: list[int] | None = None) -> None:
-    print(f"downloading levtype={levtype} param={param} -> {target}")
-    request = dict(
-        date=date, time=time, step=step,
-        stream=STREAM, type=TYPE, levtype=levtype, param=param,
-        target=str(target),
-    )
-    if levelist is not None:
-        request["levelist"] = levelist
-    client.retrieve(**request)
+def _get(handle, key):
+    try: return eccodes.codes_get(handle, key)
+    except (eccodes.KeyValueNotFoundError, eccodes.WrongTypeError): return None
 
 
-def crop_message(gid, lonmin: float, lonmax: float,
-                 latmin: float, latmax: float) -> None:
-    """Crop a regular_ll GRIB message in place to the given bbox.
-
-    Mirrors the geometry ``cdo sellonlatbox`` produced for earlier
-    assets: latitude keeps the source scan order (decreasing from
-    latmax to latmin), longitude runs eastward from lonmin to lonmax.
-    """
-    if eccodes.codes_get(gid, "gridType") != "regular_ll":
-        raise ValueError("crop only supports regular_ll grids")
-
-    ni = eccodes.codes_get(gid, "Ni")
-    nj = eccodes.codes_get(gid, "Nj")
-    # Note: the plain GRIB2 geography keys are coded in microdegrees;
-    # use the scaled ``*InDegrees`` variants for both get and set.
-    lat_first = eccodes.codes_get(gid, "latitudeOfFirstGridPointInDegrees")
-    lon_first = eccodes.codes_get(gid, "longitudeOfFirstGridPointInDegrees")
-    di = eccodes.codes_get(gid, "iDirectionIncrementInDegrees")
-    dj = eccodes.codes_get(gid, "jDirectionIncrementInDegrees")
-
-    # Latitudes decrease from lat_first (90 -> -90 for IFS): row j has
-    # latitude lat_first - j*dj.
-    j0 = round((lat_first - latmax) / dj)
-    j1 = round((lat_first - latmin) / dj)
-    # Longitudes increase eastward from lon_first, wrapping at 360:
-    # column i has longitude (lon_first + i*di) mod 360.
-    i0 = round(((lonmin - lon_first) % 360.0) / di)
-    ni_out = round((lonmax - lonmin) / di) + 1
-    nj_out = j1 - j0 + 1
-    if not (0 <= j0 <= j1 < nj and ni_out <= ni):
-        raise ValueError(
-            f"bbox {(lonmin, lonmax, latmin, latmax)} outside grid "
-            f"({ni}x{nj} from ({lon_first}, {lat_first}))"
-        )
-
-    cols = (i0 + np.arange(ni_out)) % ni
-    values = eccodes.codes_get_values(gid).reshape(nj, ni)
-    subset = values[j0:j1 + 1, :][:, cols]
-
-    eccodes.codes_set(gid, "Ni", ni_out)
-    eccodes.codes_set(gid, "Nj", nj_out)
-    eccodes.codes_set(gid, "latitudeOfFirstGridPointInDegrees", latmax)
-    eccodes.codes_set(gid, "latitudeOfLastGridPointInDegrees", latmin)
-    eccodes.codes_set(gid, "longitudeOfFirstGridPointInDegrees", lonmin)
-    eccodes.codes_set(gid, "longitudeOfLastGridPointInDegrees", lonmax)
-    eccodes.codes_set_values(gid, subset.ravel())
+def _retrieve(client, spec, request, target):
+    run = spec["run"]; query = {"date": run["date"], "time": run["time"], "stream": run["stream"], "type": run["type"], "levtype": request["levtype"], "param": request["parameters"], "step": request["steps"], "target": str(target)}
+    for key in ("levelist", "number"):
+        if key in request: query[key] = request[key]
+    client.retrieve(**query)
 
 
-def write_eastasia(sfc_file: Path, pl_file: Path, out_file: Path,
-                   bbox) -> None:
-    """Write the East-Asia asset: filtered + cropped messages from both
-    the surface and pressure-level downloads."""
-    lonmin, lonmax, latmin, latmax = bbox
-    n = 0
-    with out_file.open("wb") as fout:
-        for path, is_pl in ((sfc_file, False), (pl_file, True)):
-            for gid in iter_messages(path):
-                try:
-                    if is_pl:
-                        short_name = eccodes.codes_get(gid, "shortName")
-                        level = eccodes.codes_get(gid, "level")
-                        if level not in PL_PARAMS_LEVELS.get(short_name, ()):
-                            continue
-                    crop_message(gid, lonmin, lonmax, latmin, latmax)
-                    eccodes.codes_write(gid, fout)
-                    n += 1
-                finally:
-                    eccodes.codes_release(gid)
-    print(f"wrote {n} messages -> {out_file}")
+def _check_reuse(path, spec, request):
+    run = spec["run"]; scan = scan_grib(path)
+    if not scan["messages"]: raise ValueError(f"reused file {path} has no GRIB messages")
+    for message in scan["messages"]:
+        h = message["header"]
+        if (h["dataDate"], h["dataTime"] // 100) != (run["date"], run["time"]): raise ValueError(f"reused file {path} does not match pinned run")
+    available = {(message["header"]["shortName"], message["header"]["endStep"]) for message in scan["messages"]}
+    missing = {(parameter, step) for parameter in request["parameters"] for step in request["steps"]} - available
+    if missing: raise ValueError(f"reused file {path} does not satisfy request; missing {sorted(missing)!r}")
 
 
-def write_global(sfc_file: Path, out_file: Path) -> None:
-    """Write the global asset: wanted surface params, full domain."""
-    n = 0
-    with out_file.open("wb") as fout:
-        for gid in iter_messages(sfc_file):
+def write_asset(raw_files, spec, target):
+    records = []; bbox = None if spec["domain"] == "global" else DOMAINS[spec["domain"]]["bbox"]
+    for request, raw in zip(spec["requests"], raw_files):
+        for handle in iter_messages(raw):
             try:
-                if eccodes.codes_get(gid, "shortName") in GLOBAL_PARAMS:
-                    eccodes.codes_write(gid, fout)
-                    n += 1
-            finally:
-                eccodes.codes_release(gid)
-    print(f"wrote {n} messages -> {out_file}")
+                if not _matches(handle, request): continue
+                if bbox: crop_message(handle, bbox)
+                h = {key: _get(handle, key) for key in ("shortName", "forecastTime", "number", "level")}; records.append((h, eccodes.codes_get_message(handle)))
+            finally: eccodes.codes_release(handle)
+    if spec["sorting"] != "request_order": records.sort(key=lambda item: tuple(-1 if item[0][key] is None else item[0][key] for key in spec["sorting"]))
+    with target.open("wb") as stream:
+        for _, message in records: stream.write(message)
 
 
-def read_run_date(path: Path) -> tuple[int, int]:
-    """Return (run-date YYYYMMDD, run-time UTC hour) from a GRIB file."""
-    for gid in iter_messages(path):
-        try:
-            run_date = eccodes.codes_get(gid, "dataDate")
-            run_time = eccodes.codes_get(gid, "dataTime") // 100
-            return run_date, run_time
-        finally:
-            eccodes.codes_release(gid)
-    sys.exit(f"error: no GRIB messages found in {path}")
+def _contract(selected):
+    assets = {name: {**ASSET_SPECS[name], "request": ASSET_SPECS[name]["requests"], "messages": []} for name in selected}
+    return {"contract_schema_version": 1, "source": {"name": "ECMWF IFS Open Data", "model": "ifs", "license": "CC-BY-4.0", "attribution": "ECMWF", "modified": True}, "domains": DOMAINS, "sorting": {name: ([] if ASSET_SPECS[name]["sorting"] == "request_order" else ASSET_SPECS[name]["sorting"]) for name in selected}, "assets": assets}
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "--date", type=int, default=DATE,
-        help="run date YYYYMMDD (negative N = N days ago, for probing only; "
-             "pin the resolved date in this file afterwards)",
-    )
-    parser.add_argument("--time", type=int, default=TIME, choices=(0, 6, 12, 18))
-    parser.add_argument("--step", type=int, default=STEP)
-    parser.add_argument("--output-dir", type=Path, default=Path("build"))
-    parser.add_argument(
-        "--full-file", type=Path, default=None,
-        help="reuse an already-downloaded surface (levtype=sfc) GRIB2 file "
-             "instead of downloading (useful on flaky networks; must match "
-             "the pinned run date/step)",
-    )
-    parser.add_argument(
-        "--pl-file", type=Path, default=None,
-        help="reuse an already-downloaded pressure-level (levtype=pl) GRIB2 "
-             "file instead of downloading",
-    )
-    args = parser.parse_args()
-
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-
+def generate(selected, output_dir, full_file=None, pl_file=None, manifest=None):
+    output_dir.mkdir(parents=True, exist_ok=True); contract = _contract(selected)
     from ecmwf.opendata import Client
-
-    with tempfile.TemporaryDirectory() as tmp:
-        sfc = Path(tmp) / "ifs_sfc.grib2"
-        pl = Path(tmp) / "ifs_pl.grib2"
-
-        if args.full_file is not None:
-            print(f"reusing pre-downloaded sfc file: {args.full_file}")
-            shutil.copy(args.full_file, sfc)
-        else:
-            download(Client(), sfc, "sfc", PARAMS,
-                     date=args.date, time=args.time, step=args.step)
-
-        if args.pl_file is not None:
-            print(f"reusing pre-downloaded pl file: {args.pl_file}")
-            shutil.copy(args.pl_file, pl)
-        else:
-            pl_levels = sorted({lv for levels in PL_PARAMS_LEVELS.values()
-                                for lv in levels})
-            download(Client(), pl, "pl", sorted(PL_PARAMS_LEVELS),
-                     date=args.date, time=args.time, step=args.step,
-                     levelist=pl_levels)
-
-        # Resolve the actual run date for naming when probing with --date=-N.
-        run_date, run_time = read_run_date(sfc)
-
-        eastasia = args.output_dir / asset_name("eastasia", run_date, run_time, args.step)
-        global_ = args.output_dir / asset_name("global", run_date, run_time, args.step)
-
-        # East-Asia subset: filter params/levels and crop domain.
-        write_eastasia(sfc, pl, eastasia, EASTASIA_BBOX)
-
-        # Global asset: keep only the wanted parameters, full domain.
-        write_global(sfc, global_)
-
-    for asset in (eastasia, global_):
-        print(f"{sha256(asset)}  {asset.name}  ({asset.stat().st_size} bytes)")
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=".generate-") as temp_dir:
+        temp = Path(temp_dir); built = []
+        for name in selected:
+            spec = ASSET_SPECS[name]; raws = []
+            for index, request in enumerate(spec["requests"]):
+                raw = temp / f"{name}-{index}.grib2"; reused = full_file if index == 0 and full_file else (pl_file if request["levtype"] == "pl" and pl_file else None)
+                if reused: _check_reuse(reused, spec, request); shutil.copyfile(reused, raw)
+                else: _retrieve(Client(), spec, request, raw)
+                raws.append(raw)
+            candidate = temp / spec["file"]; write_asset(raws, spec, candidate); validate_asset(name, contract["assets"][name], scan_grib(candidate), contract); built.append((name, candidate))
+        for name, candidate in built: candidate.replace(output_dir / ASSET_SPECS[name]["file"])
+        if manifest:
+            value = build_manifest(contract, output_dir, "candidate", "unknown", datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")); schema = json.loads((Path(__file__).parents[1] / "schemas/manifest-v1.schema.json").read_text()); validate_manifest(value, schema); manifest.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+    return [output_dir / ASSET_SPECS[name]["file"] for name in selected]
 
 
-if __name__ == "__main__":
-    main()
+def main():
+    parser = argparse.ArgumentParser(description=__doc__); group = parser.add_mutually_exclusive_group(); group.add_argument("--asset", choices=ASSET_SPECS); group.add_argument("--all", action="store_true"); parser.add_argument("--output-dir", type=Path, default=Path("build")); parser.add_argument("--full-file", type=Path); parser.add_argument("--pl-file", type=Path); parser.add_argument("--manifest", type=Path)
+    args = parser.parse_args(); selected = list(ASSET_SPECS if args.all else (args.asset or "core",))
+    for path in generate(selected, args.output_dir, args.full_file, args.pl_file, args.manifest): print(f"{scan_grib(path)['sha256']}  {path.name}")
+
+
+if __name__ == "__main__": main()
