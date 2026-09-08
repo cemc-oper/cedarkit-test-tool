@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cemc-oper.github.io/cedarkit-test-data/schemas/manifest-v1.schema.json",
+  "title": "cedarkit-test-data release manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "dataset_version", "generated_at", "generator_commit", "source", "source_url", "license", "attribution", "modified", "assets"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "dataset_version": {"type": "string", "minLength": 1},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "generator_commit": {"type": "string", "minLength": 1},
+    "source": {"type": "string", "minLength": 1},
+    "source_url": {"type": "string", "format": "uri"},
+    "license": {"type": "string", "minLength": 1},
+    "attribution": {"type": "string", "minLength": 1},
+    "modified": {"type": "boolean"},
+    "assets": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"$ref": "#/$defs/asset"}
+    }
+  },
+  "$defs": {
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["variant", "file", "sha256", "size_bytes", "message_count", "model", "run", "stream", "data_types", "members", "parameters", "levels", "steps", "step_types", "time_ranges", "grid_type", "bbox", "shape", "scan_direction", "source_requests", "used_by_pages", "used_by_tests", "message_ordering"],
+      "properties": {
+        "variant": {"type": "string", "minLength": 1},
+        "file": {"type": "string", "pattern": "^[^/]+\\.grib2$"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "size_bytes": {"type": "integer", "minimum": 1},
+        "message_count": {"type": "integer", "minimum": 1},
+        "model": {"type": "string", "minLength": 1},
+        "run": {"type": "object", "required": ["date", "time"], "properties": {"date": {"type": "integer"}, "time": {"type": "integer"}}},
+        "stream": {"type": "string", "minLength": 1},
+        "data_types": {"type": "array", "items": {"type": ["string", "null"]}},
+        "members": {"type": "array", "items": {"type": ["integer", "null"]}},
+        "parameters": {"type": "array", "items": {"type": "string"}},
+        "levels": {"type": "array", "items": {"type": ["integer", "number", "null"]}},
+        "steps": {"type": "array", "items": {"type": "integer"}},
+        "step_types": {"type": "array", "items": {"type": ["string", "null"]}},
+        "time_ranges": {"type": "array", "items": {"type": ["integer", "null"]}},
+        "grid_type": {"type": ["string", "null"]},
+        "bbox": {"type": "object"},
+        "shape": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+        "scan_direction": {"type": ["integer", "null"]},
+        "source_requests": {"type": ["object", "array"]},
+        "used_by_pages": {"type": "array", "items": {"type": "string"}},
+        "used_by_tests": {"type": "array", "items": {"type": "string"}},
+        "message_ordering": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
