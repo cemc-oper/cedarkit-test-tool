@@ -31,8 +31,16 @@ Asset naming: `ifs_<domain>_<run-date><run-time>_f<step>.grib2`
 
 | Asset | Model | Run | Step | Parameters | Domain | Intended use |
 |---|---|---|---|---|---|---|
-| `ifs_eastasia_2026081800_f024.grib2` | ECMWF IFS HRES 0.25° | 2026-08-18 00Z | +24h | 2t, 2d, 10u, 10v, msl, tp; gh/t at 500 hPa, t/u/v at 850 hPa | 0–60N, 60–150E | read / plot examples |
-| `ifs_global_2026081800_f024.grib2` | ECMWF IFS HRES 0.25° | 2026-08-18 00Z | +24h | 2t | global | regrid / area operator examples |
+| `ifs_eastasia_2026090712_f024.grib2` | ECMWF IFS HRES 0.25° | 2026-09-07 12Z | +24h | 2t, 2d, 10u, 10v, msl, tp; gh/t at 500 hPa, t/u/v at 850 hPa | 0–60N, 60–150E | core read / plot examples |
+| `ifs_time_docdomain_2026090712.grib2` | ECMWF IFS HRES 0.25° | 2026-09-07 12Z | 0/6/12/24h | 2t instant; tp accumulations | 20–50N, 100–130E | time / valid-time examples |
+| `ifs_ensemble_docdomain_2026090700.grib2` | ECMWF IFS ENS 0.25° | 2026-09-07 00Z | 0/24h | 2t, perturbed members 1/2 | 20–50N, 100–130E | member-selection examples |
+| `ifs_layers_docdomain_2026090712.grib2` | ECMWF IFS HRES 0.25° | 2026-09-07 12Z | 0h | soil temperature (sot), layers 1/2 | 20–50N, 100–130E | layer-bound examples |
+| `ifs_global_2026090712_f024.grib2` | ECMWF IFS HRES 0.25° | 2026-09-07 12Z | +24h | 2t | global | regrid / area operator examples |
+
+The `v2026.9.0` release publishes these five files and `manifest.json`. The manifest is the
+machine-readable source of file identities, complete SHA-256 values, source requests and
+attribution. The prior 2026-08-18 assets remain available in `v2026.8.1` for compatibility;
+they are not part of the current dataset.
 
 ## Using the data
 
@@ -53,10 +61,10 @@ or the CLI:
 reki-test-data download ecmwf_ifs --domain eastasia -o ./data
 ```
 
-Direct release-URL reference (advanced):
+Direct release-URL reference after `v2026.9.0` is published (advanced):
 
 ```
-https://github.com/cemc-oper/cedarkit-test-data/releases/download/v2026.8.0/ifs_eastasia_2026081800_f024.grib2
+https://github.com/cemc-oper/cedarkit-test-data/releases/download/v2026.9.0/manifest.json
 ```
 
 ## Regenerating the data
@@ -65,21 +73,20 @@ ECMWF open data only keeps the last few run cycles, so regeneration
 means: pick a current run, pin it in the script, generate, tag, release.
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -r requirements.txt
+uv venv && uv pip install -r requirements.txt
 # also required: the ecCodes shared library (apt install libeccodes0 or conda);
 # all GRIB2 processing is done through the ecCodes Python API — no cdo needed
 
 # pin DATE/TIME/STEP in scripts/generate_ifs.py first, then:
-.venv/bin/python scripts/generate_ifs.py --output-dir build
-
-git commit -am "data: regenerate IFS assets (<run date>)"
-git tag v<yyyy>.<m>.<rev>
-git push origin main --tags
-scripts/upload_release.sh v<yyyy>.<m>.<rev> build/ifs_*.grib2
+uv run python scripts/generate_ifs.py --all --output-dir build --manifest build/manifest.json
+uv run python scripts/validate_assets.py \
+  --contract ../../doc/2026-09-cedarkit-test-data-expansion/asset-contract.yaml \
+  --assets-dir build --manifest build/manifest.json --check
 ```
 
-Then bump the URL constant in reki (`reki/sources/test.py`,
-`ECMWF_IFS_RELEASE_TAG` / `ECMWF_IFS_ASSETS`) via a reviewable PR.
+Follow [`release/approval-checklist.md`](release/approval-checklist.md) for the required
+review, commit, tag, upload and rollback steps. The checklist is deliberately procedural:
+this repository never creates a tag, push or release automatically.
 
 ## License and attribution
 

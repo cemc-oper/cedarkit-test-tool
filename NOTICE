@@ -1,5 +1,12 @@
-This product contains modified data from the ECMWF IFS (open data set),
-© European Centre for Medium-Range Weather Forecasts (ECMWF),
-licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/).
+This product contains modified Copernicus Climate Change Service information 2026
+and ECMWF IFS Open Data, © European Centre for Medium-Range Weather Forecasts
+(ECMWF), licensed under CC-BY-4.0:
+https://creativecommons.org/licenses/by/4.0/
+
 Source: https://www.ecmwf.int/en/forecasts/datasets/open-data
-Modifications: subset of parameters and domain.
+Attribution: Contains modified Copernicus Climate Change Service information 2026; ECMWF.
+Modifications: the released GRIB files are filtered to documented parameters, steps,
+ensemble members and geographic domains, then cropped and reordered for test use.
+
+Disclaimer: these small frozen samples are supplied for software tests and documentation.
+They are not operational forecasts and must not be used as the sole basis for decisions.
