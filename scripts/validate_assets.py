@@ -105,7 +105,7 @@ def _expected_messages(variant: str, spec: dict[str, Any], scan: dict[str, Any])
     actual = [message["header"] for message in scan["messages"]]
     if len(actual) != len(expected):
         raise ContractError(f"{variant}: expected {len(expected)} message identities, got {len(actual)}")
-    identity_keys = ("shortName", "typeOfLevel", "level", "forecastTime", "stepType", "number", "dataType")
+    identity_keys = ("shortName", "typeOfLevel", "level", "forecastTime", "endStep", "lengthOfTimeRange", "stepType", "number", "dataType")
     seen: set[tuple[Any, ...]] = set()
     for ordinal, (want, got) in enumerate(zip(expected, actual)):
         identity = tuple(got[key] for key in identity_keys)
